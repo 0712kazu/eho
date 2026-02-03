@@ -1,0 +1,145 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+    <meta charset="UTF-8">
+    <title>Global Eho - Mac Perfect Fix</title>
+    <style>
+        body { margin: 0; overflow: hidden; background-color: #000; font-family: sans-serif; }
+        #ui-panel {
+            position: absolute; top: 15px; left: 15px; z-index: 10000;
+            background: rgba(255,255,255,0.9); border-radius: 12px; padding: 18px; width: 260px;
+            box-shadow: 0 10px 25px rgba(0,0,0,0.5); border: 2px solid #d32f2f;
+        }
+        #compass-val { font-size: 32px; font-weight: bold; color: #d32f2f; display: block; text-align: center; }
+        input[type="range"] { width: 100%; cursor: pointer; margin: 10px 0; }
+        .btn { background: #333; border: none; color: white; padding: 10px; border-radius: 6px; cursor: pointer; width: 100%; font-weight: bold; margin-top: 5px; }
+        .btn-eho { background: #d32f2f; }
+        #coords-display { font-family: monospace; font-size: 11px; color: #333; margin-top: 10px; }
+        
+        /* 確実に見えるHTML画鋲 */
+        #html-pin {
+            position: absolute;
+            pointer-events: none; /* クリックを邪魔しない */
+            z-index: 5000;
+            display: none; /* 初期は非表示 */
+        }
+        .pin-head {
+            width: 18px; height: 18px; background: #ff0000; border-radius: 50%;
+            border: 2px solid #fff; box-shadow: 0 2px 5px rgba(0,0,0,0.5);
+            transform: translate(-50%, -100%); position: relative;
+        }
+        .pin-needle {
+            width: 2px; height: 12px; background: #ccc;
+            position: absolute; left: 50%; top: 18px; transform: translateX(-50%);
+        }
+    </style>
+    <script src="https://unpkg.com/globe.gl"></script>
+</head>
+<body>
+    <div id="ui-panel">
+        <h1 style="margin:0; font-size:16px; color:#d32f2f;">恵方 3D コンパス (2026)</h1>
+        <span id="compass-val">165°</span>
+        <input type="range" id="angle-slider" min="0" max="359" value="165">
+        <button class="btn btn-eho" onclick="set2026Eho()">2026年 恵方にセット</button>
+        <button class="btn" onclick="getCurrentLocation()">🛰 現在地を取得</button>
+        <button class="btn" onclick="setCenterAsLocation()">🎯 画面中央を地点に設定</button>
+        <div id="coords-display">LAT: -- / LNG: --</div>
+    </div>
+
+    <div id="html-pin">
+        <div class="pin-head"><div class="pin-needle"></div></div>
+    </div>
+
+    <div id="globeViz"></div>
+
+    <script>
+        let lat = 35.6812;
+        let lng = 139.7671;
+        let angle = 165;
+        const pinEl = document.getElementById('html-pin');
+
+        const world = Globe()(document.getElementById('globeViz'))
+            .globeImageUrl('https://unpkg.com/three-globe/example/img/earth-day.jpg')
+            .showAtmosphere(true)
+            .atmosphereColor('#87ceeb')
+            .pointColor(() => '#ff4444')
+            .pointRadius(0.2)
+            .pointAltitude(0.005)
+            .onGlobeClick((coords) => {
+                if(coords) { lat = coords.lat; lng = coords.lng; update(); }
+            });
+
+        // 毎フレーム、ピンの位置を地表の座標に合わせて更新
+        (function movePin() {
+            const pos = world.getScreenCoords(lat, lng);
+            if (pos) {
+                pinEl.style.display = 'block';
+                pinEl.style.left = `${pos.x}px`;
+                pinEl.style.top = `${pos.y}px`;
+            } else {
+                pinEl.style.display = 'none';
+            }
+            requestAnimationFrame(movePin);
+        })();
+
+        function getStepPoint(lat1, lon1, brng, dist) {
+            const R = 6371;
+            const d = dist / R;
+            const p1 = lat1 * Math.PI / 180, l1 = lon1 * Math.PI / 180, alpha = brng * Math.PI / 180;
+            const p2 = Math.asin(Math.sin(p1) * Math.cos(d) + Math.cos(p1) * Math.sin(d) * Math.cos(alpha));
+            const l2 = l1 + Math.atan2(Math.sin(alpha) * Math.sin(d) * Math.cos(p1), Math.cos(d) - Math.sin(p1) * Math.sin(p2));
+            let resLng = (l2 * 180 / Math.PI);
+            while (resLng > 180) resLng -= 360; while (resLng < -180) resLng += 360;
+            return { lat: p2 * 180 / Math.PI, lng: resLng };
+        }
+
+        function update() {
+            document.getElementById('compass-val').innerText = angle + "°";
+            document.getElementById('coords-display').innerText = `LAT: ${lat.toFixed(4)} / LNG: ${lng.toFixed(4)}`;
+
+            const dots = [];
+            for (let i = 0; i <= 400; i++) {
+                dots.push(getStepPoint(lat, lng, angle, i * 50));
+            }
+            world.pointsData(dots);
+        }
+
+        function panToLocation() {
+            world.pointOfView({ lat, lng, altitude: 2.0 }, 1500);
+        }
+
+        function getCurrentLocation() {
+            navigator.geolocation.getCurrentPosition(pos => {
+                lat = pos.coords.latitude; lng = pos.coords.longitude;
+                update();
+                panToLocation();
+            }, err => alert("位置情報を許可してください"));
+        }
+
+        function setCenterAsLocation() {
+            const center = world.pointOfView();
+            lat = center.lat; lng = center.lng;
+            update();
+        }
+
+        function set2026Eho() {
+            angle = 165; document.getElementById('angle-slider').value = 165; update();
+        }
+
+        document.getElementById('angle-slider').addEventListener('input', (e) => {
+            angle = parseInt(e.target.value); update();
+        });
+
+        // 起動時のシーケンス
+        window.addEventListener('load', () => {
+            update();
+            setTimeout(panToLocation, 800); // 起動時に起点へパン
+            getCurrentLocation(); // 可能なら現在地へ
+        });
+
+        window.addEventListener('resize', () => {
+            world.width(window.innerWidth).height(window.innerHeight);
+        });
+    </script>
+</body>
+</html>
